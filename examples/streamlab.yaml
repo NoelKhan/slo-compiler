@@ -1,0 +1,51 @@
+# SLOs for the streamlab API (streamlab/backends/*). The metric names match
+# streamlab/backends/ts/src/metrics.ts: http_requests_total and
+# http_request_duration_seconds, both labelled method/route/status.
+# gameday-in-a-box will wire these into streamlab's Prometheus later.
+apiVersion: openslo/v1
+kind: SLO
+metadata:
+  name: streamlab-api-availability
+  displayName: streamlab API availability
+  labels:
+    team: streamlab
+spec:
+  service: streamlab-api
+  description: Share of API requests that do not fail with a 5xx response.
+  budgetingMethod: Occurrences
+  timeWindow:
+    - duration: 30d
+      isRolling: true
+  objectives:
+    - displayName: 99.9% of requests succeed
+      target: 0.999
+  indicator:
+    ratioMetric:
+      bad: http_requests_total{job="streamlab-api",status=~"5.."}
+      total: http_requests_total{job="streamlab-api"}
+  alerting:
+    pageFor: 2m
+    ticketFor: 15m
+    runbookUrl: https://github.com/NoelKhan/streamlab/blob/main/docs/runbooks/api-availability.md
+---
+apiVersion: openslo/v1
+kind: SLO
+metadata:
+  name: streamlab-api-latency
+  displayName: streamlab API latency
+  labels:
+    team: streamlab
+spec:
+  service: streamlab-api
+  description: Share of successful API requests that finish within 500 ms.
+  timeWindow:
+    - duration: 30d
+      isRolling: true
+  objectives:
+    - displayName: 99% of requests within 500 ms
+      target: 0.99
+  indicator:
+    latencyMetric:
+      histogram: http_request_duration_seconds
+      selector: '{job="streamlab-api",status!~"5.."}'
+      threshold: 0.5

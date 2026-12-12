@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PROMETHEUS_VERSION: '3.17.0'
+
+jobs:
+  check:
+    name: Lint, test and promtool (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install promtool
+        run: |
+          v=$PROMETHEUS_VERSION
+          base=https://github.com/prometheus/prometheus/releases/download/v$v
+          curl -fsSLO "$base/prometheus-$v.linux-amd64.tar.gz"
+          curl -fsSL "$base/sha256sums.txt" | grep "prometheus-$v.linux-amd64.tar.gz" | sha256sum -c -
+          tar xzf "prometheus-$v.linux-amd64.tar.gz" "prometheus-$v.linux-amd64/promtool"
+          sudo install "prometheus-$v.linux-amd64/promtool" /usr/local/bin/promtool
+          rm -rf "prometheus-$v.linux-amd64"*
+      - run: bash ci/run.sh --fast
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ci-report-py${{ matrix.python }}
+          path: .data/ci/
+          include-hidden-files: true
+          if-no-files-found: warn
