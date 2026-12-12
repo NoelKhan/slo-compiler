@@ -149,4 +149,11 @@ compiler.py  file loading, output layout, manifest;  cli.py  validate / compile 
 mutation. `ci/run.sh --fast` skips mutation. The promtool stages skip cleanly when promtool is
 missing. Regenerate the golden files with `UPDATE_GOLDEN=1 .venv/bin/python -m pytest`.
 
-MIT licensed. See [ROADMAP.md](ROADMAP.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md), the
+[code of conduct](CODE_OF_CONDUCT.md) and [ROADMAP.md](ROADMAP.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
