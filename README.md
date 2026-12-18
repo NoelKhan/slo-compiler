@@ -65,6 +65,8 @@ Several SLOs can share a file as YAML documents separated by `---`. See
 
 Both windows of a pair must be over `burn rate x (1 - objective)`. The long window keeps alerts
 precise, and the short window makes them stop soon after the service recovers.
+[docs/burn-rate-maths.md](docs/burn-rate-maths.md) works out when each pair fires and clears for
+a given error ratio, and the smallest error ratio that can page.
 
 ## What the generated tests prove
 
