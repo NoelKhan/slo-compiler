@@ -14,6 +14,13 @@ All carry the labels `slo`, `service`, plus any `metadata.labels` from the SLO f
 | `slo:error_budget:ratio`           | 1 - objective                                                                              |
 | `slo:error_budget_remaining:ratio` | 1 - (window error ratio / budget); below 0 means the budget is spent                       |
 
+With `alerting.fastPage` set there are two more, named after its long window (15m by default):
+
+| Series                           | Meaning                                                |
+| -------------------------------- | ------------------------------------------------------ |
+| `slo:sli_error:ratio_rate15m`    | error ratio over the fast tier's long window           |
+| `slo:sli_bad_events:increase15m` | bad events in that window, as a count (the page guard) |
+
 Burn rate = `slo:sli_error:ratio_rate<w> / slo:error_budget:ratio`.
 
 ## Alerts
@@ -22,6 +29,9 @@ Burn rate = `slo:sli_error:ratio_rate<w> / slo:error_budget:ratio`.
 | -------------------------- | ------------------------------------------------------ | ------------------------------------- |
 | `SLOErrorBudgetBurnPage`   | `severity="page"`, `slo`, `service`, metadata labels   | 1h and 5m > 14.4x, or 6h and 30m > 6x |
 | `SLOErrorBudgetBurnTicket` | `severity="ticket"`, `slo`, `service`, metadata labels | 1d and 2h > 3x, or 3d and 6h > 1x     |
+
+With `alerting.fastPage`, `SLOErrorBudgetBurnPage` also fires on 15m and 5m > 20x with at least 10 bad
+events in the 15m (all four numbers are settings). Its name and labels stay the same.
 
 Annotations: `summary`, `description`, and `runbook_url` when set. Annotations are static
 text (no `$value`), so promtool tests can match them exactly.
@@ -33,7 +43,7 @@ Rule groups are named `slo-compiler:<slo>:sli`, `slo-compiler:<slo>:meta` and `s
 `compile` writes `manifest.json`, `rules/<slo>.rules.yml`, `tests/<slo>.test.yml`,
 `dashboards/<slo>.json` and `docs/<slo>.budget-policy.md`. `manifest.json` lists each SLO with
 its objective, window, budget, SLI type, recorded series, alerts (windows, burn rates,
-thresholds), `full_outage_page_within_minutes` and file paths.
+thresholds, and `min_bad_events` on a guarded pair), `full_outage_page_within_minutes` and file paths.
 
 ## CLI
 

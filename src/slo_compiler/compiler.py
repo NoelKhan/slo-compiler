@@ -11,7 +11,16 @@ from pydantic import ValidationError
 from . import __version__
 from .dashboard import dashboard
 from .policy import budget_policy
-from .rules import ALERT_NAMES, WORKBOOK_WINDOWS, num, rule_groups, sli_record, sli_windows
+from .rules import (
+    ALERT_NAMES,
+    bad_events_record,
+    burn_windows,
+    guard_windows,
+    num,
+    rule_groups,
+    sli_record,
+    sli_windows,
+)
 from .schema import SLO
 from .testgen import fast_burn_page_minutes, test_file
 
@@ -80,6 +89,7 @@ def manifest_entry(slo: SLO) -> dict:
         "error_budget": slo.budget,
         "sli_type": "latency" if slo.spec.indicator.latency_metric else "ratio",
         "recording_rules": [sli_record(w) for w in sli_windows(slo)]
+        + [bad_events_record(w) for w in guard_windows(slo)]
         + ["slo:objective:ratio", "slo:error_budget:ratio", "slo:error_budget_remaining:ratio"],
         "alerts": [
             {
@@ -91,8 +101,9 @@ def manifest_entry(slo: SLO) -> dict:
                         "short": w.short,
                         "burn_rate": w.factor,
                         "threshold": float(num(w.factor * slo.budget)),
+                        **({} if w.min_bad_events is None else {"min_bad_events": w.min_bad_events}),
                     }
-                    for w in WORKBOOK_WINDOWS
+                    for w in burn_windows(slo)
                     if w.severity == sev
                 ],
             }

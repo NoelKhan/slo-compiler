@@ -7,6 +7,9 @@ selectors (so a typo in a selector fails the tests too):
 * fast burn - 1h healthy, then a full outage: pages within max(5m, detection time).
 * one scenario per window pair, shaped so only that pair can fire (20x, 8x, 4x burn and a
   4x burn after a traffic drop), so a wrong threshold, window or selector in any pair fails.
+
+With the fast page tier on (alerting.fastPage) there are three more: a burn only that pair can catch
+so soon, and a short burst at low traffic with too few and with enough bad events for the guard.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .rules import ALERT_NAMES, WORKBOOK_WINDOWS, alert_annotations, le_value, num, slo_labels
+from .rules import ALERT_NAMES, alert_annotations, burn_windows, le_value, num, slo_labels
 from .schema import SLO, duration_minutes
 from .selector import parse_selector, solve_labels
 
@@ -28,6 +31,7 @@ class Segment:
     minutes: int
     err_fraction: float
     traffic: int = 1  # multiple of REQ_PER_MIN
+    requests: int | None = None  # exact requests per minute instead of a multiple
 
 
 def _counter(segments: list[Segment], pick) -> str:
@@ -42,7 +46,7 @@ def _counter(segments: list[Segment], pick) -> str:
 
 
 def _total(seg: Segment) -> int:
-    return REQ_PER_MIN * seg.traffic
+    return REQ_PER_MIN * seg.traffic if seg.requests is None else seg.requests
 
 
 def _errs(seg: Segment) -> int:
@@ -118,7 +122,7 @@ def _expect(slo: SLO, severity: str, at: int, firing: bool) -> dict:
 
 def fast_burn_page_minutes(slo: SLO) -> int:
     """Minutes from the start of a full outage (after 1h healthy) until the page fires."""
-    page = WORKBOOK_WINDOWS[0]
+    page = burn_windows(slo)[0]
     b = slo.budget
     healthy = HEALTHY_BURN * b
     long_m = duration_minutes(page.long)
@@ -136,6 +140,69 @@ def _scenario(slo: SLO, name: str, segments: list[Segment], checks: list[tuple[s
     }
 
 
+def fast_page_scenarios(slo: SLO) -> list[dict]:
+    """The fast page tier on its own, then its minimum-event guard from both sides.
+
+    promtool runs rule groups in no fixed order, so an alert can see the recorded ratios one
+    evaluation late. Every check here allows for that minute.
+    """
+    fast = slo.spec.alerting.fast_page
+    if fast is None:
+        return []
+    ok, h6 = HEALTHY_BURN * slo.budget, 6 * 60
+    long_m, short_m = duration_minutes(fast.long_window), duration_minutes(fast.short_window)
+    hold = duration_minutes(slo.spec.alerting.page_for)
+    pair = f"{fast.long_window}/{fast.short_window}"
+
+    def minutes_to(factor: float, window: int, ratio: float) -> int:
+        """Minutes at `ratio` until a window full of healthy traffic goes over factor x budget."""
+        return math.floor((factor * slo.budget - ok) * window / (ratio - ok)) + 1
+
+    ratio = min(1.0, 1.5 * fast.burn_rate * slo.budget)
+    fires = minutes_to(fast.burn_rate, long_m, ratio) + hold + 1
+    # At one sample a minute a window of n minutes holds n - 1 steps, so it can cross a little early.
+    quiet = minutes_to(fast.burn_rate, long_m - 1, ratio) + hold - 1
+    # Burn until the long window is full of it, so that only the short window can clear the page.
+    end = max(fires + 1, long_m)
+    clears = math.floor(short_m * (1 - 14.4 * slo.budget / ratio)) + 2
+    burn = _scenario(
+        slo,
+        f"{num(round(ratio / slo.budget, 1))}x burn pages through the {pair} pair within {fires}m"
+        f" and clears {clears}m after recovery",
+        [Segment(h6, ok), Segment(end, ratio), Segment(short_m + 5, ok)],
+        [
+            ("page", h6 + quiet, False),
+            ("page", h6 + fires, True),
+            ("page", h6 + end + clears, False),
+        ],
+    )
+
+    # A busy healthy spell, silence for one long window, then a one-minute burst that is well over
+    # the ratio threshold. The 1h and 6h windows still hold the busy spell, so only the fast pair can
+    # page. The burst has good events too, so a guard that counted all requests would not pass.
+    def burst(bad: int, pages: bool) -> dict:
+        start = h6 + long_m
+        total = max(bad, math.floor(0.7 * bad / (fast.burn_rate * slo.budget)))
+        what = "pages" if pages else "stays silent"
+        return _scenario(
+            slo,
+            f"a low-traffic burst of {bad} bad events {what} (guard: {fast.min_bad_events} in {fast.long_window})",
+            [
+                Segment(h6, ok),
+                Segment(long_m, 0.0, requests=0),
+                Segment(1, bad / total, requests=total),
+                # one bad event a minute keeps the ratio up while `for` runs, without helping the silent case
+                Segment(hold + 5, 1.0, requests=1 if pages else 0),
+            ],
+            [("page", start, False), ("page", start + 2 + hold, pages)],
+        )
+
+    # increase() extrapolates to the window edges, by about 1/15 at one sample a minute, so the
+    # silent case stays 20% under the guard. A guard of 1 has no such case.
+    below = math.floor(0.8 * fast.min_bad_events)
+    return [burn, *([burst(below, False)] if below else []), burst(fast.min_bad_events, True)]
+
+
 def test_file(slo: SLO, rule_file: str) -> dict:
     b = slo.budget
     ok = HEALTHY_BURN * b
@@ -143,6 +210,9 @@ def test_file(slo: SLO, rule_file: str) -> dict:
     def burn(rate: float) -> float:
         return min(1.0, rate * b)
 
+    fast = slo.spec.alerting.fast_page
+    # The 1h/5m pair needs a burn over its own 14.4x that the fast tier, when on, does not catch first.
+    mid, mid_min = (20.0, 60) if fast is None else (round((14.4 + fast.burn_rate) / 2, 1), 75)
     fast_at = fast_burn_page_minutes(slo)
     h6, d3 = 6 * 60, 3 * 1440
     healthy = _scenario(
@@ -166,13 +236,14 @@ def test_file(slo: SLO, rule_file: str) -> dict:
             [Segment(60, ok), Segment(fast_at + 5, 1.0)],
             [("page", 59, False), ("page", 60 + fast_at, True)],
         ),
-        # 20x burn: only the 1h/5m pair can fire within the first hour (6h pair needs ~100m).
+        # 20x burn (less with the fast tier on, to stay under it): only the 1h/5m pair can fire
+        # this soon (6h pair needs ~100m).
         # 6m after recovery the 1h window is still hot, but the 5m short window has cleared.
         _scenario(
             slo,
-            "20x burn pages through the 1h/5m pair and clears 6m after recovery",
-            [Segment(h6, ok), Segment(60, burn(20)), Segment(10, ok)],
-            [("page", h6 + 30, False), ("page", h6 + 60, True), ("page", h6 + 66, False)],
+            f"{num(mid)}x burn pages through the 1h/5m pair and clears 6m after recovery",
+            [Segment(h6, ok), Segment(mid_min, burn(mid)), Segment(10, ok)],
+            [("page", h6 + 30, False), ("page", h6 + mid_min, True), ("page", h6 + mid_min + 6, False)],
         ),
         # 8x burn: under 14.4, so only the 6h/30m pair can page (after ~4.4h).
         _scenario(
@@ -209,5 +280,6 @@ def test_file(slo: SLO, rule_file: str) -> dict:
                 ("ticket", 2 * 1440 + 24 * 60 + 80, False),
             ],
         ),
+        *fast_page_scenarios(slo),
     ]
     return {"rule_files": [rule_file], "evaluation_interval": "1m", "tests": tests}

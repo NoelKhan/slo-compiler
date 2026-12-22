@@ -128,10 +128,49 @@ class Indicator(Strict):
         return self
 
 
+class FastPage(Strict):
+    """An extra page pair: a shorter window at a higher burn rate, guarded by a minimum event count.
+
+    The defaults come from the detection-time and false-page tables in docs/fast-page-tier.md.
+    """
+
+    long_window: str = Field(default="15m", alias="longWindow")
+    short_window: str = Field(default="5m", alias="shortWindow")
+    burn_rate: float = Field(default=20, alias="burnRate")
+    min_bad_events: int = Field(default=10, ge=1, alias="minBadEvents")
+
+    @model_validator(mode="after")
+    def _useful(self) -> FastPage:
+        long_m, short_m = duration_minutes(self.long_window), duration_minutes(self.short_window)
+        if short_m >= long_m:
+            raise ValueError("fastPage.shortWindow must be shorter than fastPage.longWindow")
+        if self.burn_rate <= 14.4:
+            raise ValueError("fastPage.burnRate must be above 14.4, the burn rate of the 1h/5m pair")
+        # The 1h/5m pair fires after 14.4 x 60 burn-minutes. A tier that needs more than half of that
+        # is not worth a third pair (and past all of it, the 1h/5m pair always fires first).
+        if self.burn_rate * long_m > 14.4 * 60 / 2:
+            raise ValueError(
+                "fastPage must fire on at most half the budget the 1h/5m pair spends:"
+                " burnRate x longWindow (minutes) must be at most 432"
+            )
+        return self
+
+
 class AlertPolicy(Strict):
     page_for: str = Field(default="2m", alias="pageFor")
     ticket_for: str = Field(default="15m", alias="ticketFor")
     runbook_url: str | None = Field(default=None, alias="runbookUrl")
+    fast_page: FastPage | None = Field(default=None, alias="fastPage")
+
+    @model_validator(mode="after")
+    def _page_for_fits(self) -> AlertPolicy:
+        fast = self.fast_page
+        if fast and duration_minutes(self.page_for) > duration_minutes(fast.short_window) - 2:
+            raise ValueError(
+                "with fastPage, pageFor must be at least 2m shorter than fastPage.shortWindow:"
+                " the short window forgets a burst before a longer `for` has passed"
+            )
+        return self
 
 
 class Spec(Strict):
@@ -156,6 +195,15 @@ class Spec(Strict):
         if len(v) != 1:
             raise ValueError("exactly one objective per SLO is supported; write one SLO per target")
         return v
+
+    @model_validator(mode="after")
+    def _fast_page_can_fire(self) -> Spec:
+        fast, target = self.alerting.fast_page, self.objectives[0].target
+        if fast and round(fast.burn_rate * (1 - target), 10) >= 1:
+            raise ValueError(
+                f"fastPage can never fire: {fast.burn_rate:g}x burn on this target means 100% errors or more"
+            )
+        return self
 
 
 class SLO(Strict):

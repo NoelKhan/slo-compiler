@@ -25,6 +25,8 @@ A pair fires when **both** its long and short window are over `factor x b`. For 
 The threshold column is exactly the number in the compiled `expr` (`> 0.0144`, `> 0.006`, ...).
 The last column is `BurnWindow.budget_consumed()` and appears in each alert's `description`.
 
+An SLO can add a third, faster page pair: see [fast-page-tier.md](fast-page-tier.md).
+
 ## When a pair fires
 
 Take steady traffic, a clean history, and an error ratio that jumps from 0 to `e` at time 0.
@@ -86,7 +88,8 @@ budget for "clears within N" has to allow for it. gameday-in-a-box measured exac
   tests relies on this.
 - **Low traffic breaks it.** With 10 requests in the 5-minute window, one failure is a 10%
   error ratio, which passes 14.4 x 0.1% on its own. With no requests the ratio is `NaN` and
-  nothing fires. Use a longer window, a minimum-event guard (on the roadmap) or a synthetic probe.
+  nothing fires. Use a longer window or a synthetic probe. Only the optional
+  [fast page tier](fast-page-tier.md) has a minimum-event guard; the workbook pairs do not.
 - **No traffic because the service is down** also gives `NaN`. Pair every SLO alert with a
   target-health alert (`up == 0`, or a crash-loop rule like gameday-in-a-box's).
 - **Objectives below 93.06% can't page through the 1h/5m pair**, because 14.4 x b would be

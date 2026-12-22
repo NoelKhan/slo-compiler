@@ -1,0 +1,32 @@
+# A 99% SLO with the optional fast page tier (docs/fast-page-tier.md). The tier adds a third window
+# pair to the page alert: 15m and 5m above 20x burn, with at least 10 bad events in the 15m.
+# Use it where a partial failure reaches users directly and the 1h window is too slow to say so.
+apiVersion: openslo/v1
+kind: SLO
+metadata:
+  name: chat-stream-completion
+  displayName: chat stream completion
+  labels:
+    team: llm-platform
+spec:
+  service: chat-api
+  description: Share of streamed answers that are not cut off after the first byte.
+  timeWindow:
+    - duration: 30d
+      isRolling: true
+  objectives:
+    - displayName: 99% of answers complete
+      target: 0.99
+  indicator:
+    ratioMetric:
+      bad: chat_stream_breaks_total{job="chat-api"}
+      total: chat_requests_total{job="chat-api"}
+  alerting:
+    pageFor: 2m
+    ticketFor: 15m
+    runbookUrl: https://example.com/runbooks/stream-completion
+    fastPage:
+      longWindow: 15m
+      shortWindow: 5m
+      burnRate: 20
+      minBadEvents: 10

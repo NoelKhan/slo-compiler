@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .rules import ALERT_NAMES, WORKBOOK_WINDOWS, num
+from .rules import ALERT_NAMES, burn_windows, num
 from .schema import SLO, duration_minutes
 
 
@@ -28,7 +28,14 @@ def budget_policy(slo: SLO) -> str:
         f"| {ALERT_NAMES[w.severity]} ({w.severity}) | {w.long} and {w.short} | {num(w.factor)}x | "
         f"{num(round(w.budget_consumed(slo.window) * 100, 2))}% | "
         f"{_human(duration_minutes(w.long) * w.factor * slo.budget)} |"
-        for w in WORKBOOK_WINDOWS
+        for w in burn_windows(slo)
+    )
+    fast = s.alerting.fast_page
+    guard = (
+        f"\nThe {fast.long_window} pair also needs at least {fast.min_bad_events} bad events in the "
+        f"{fast.long_window}, so a few failures at low traffic do not page.\n"
+        if fast
+        else ""
     )
     runbook = f"\nRunbook: {s.alerting.runbook_url}\n" if s.alerting.runbook_url else ""
     return f"""# Error budget policy: {slo.metadata.display_name or slo.name}
@@ -53,7 +60,7 @@ be over the threshold, so alerts start fast and stop soon after recovery.
 | Alert | Windows (long and short) | Burn rate | Budget spent when it fires | Full-outage time to fire (long window) |
 |---|---|---|---|---|
 {rows}
-
+{guard}
 A page wants a human now. A ticket wants a look within a working day.
 {runbook}
 ## What we do at each budget level

@@ -1,0 +1,82 @@
+{
+  "generator": "slo-compiler",
+  "version": "0.1.0",
+  "contract": 1,
+  "slos": [
+    {
+      "name": "chat-stream-completion",
+      "service": "chat-api",
+      "objective": 0.99,
+      "window": "30d",
+      "error_budget": 0.01,
+      "sli_type": "ratio",
+      "recording_rules": [
+        "slo:sli_error:ratio_rate5m",
+        "slo:sli_error:ratio_rate15m",
+        "slo:sli_error:ratio_rate30m",
+        "slo:sli_error:ratio_rate1h",
+        "slo:sli_error:ratio_rate2h",
+        "slo:sli_error:ratio_rate6h",
+        "slo:sli_error:ratio_rate1d",
+        "slo:sli_error:ratio_rate3d",
+        "slo:sli_error:ratio_rate30d",
+        "slo:sli_bad_events:increase15m",
+        "slo:objective:ratio",
+        "slo:error_budget:ratio",
+        "slo:error_budget_remaining:ratio"
+      ],
+      "alerts": [
+        {
+          "alert": "SLOErrorBudgetBurnPage",
+          "severity": "page",
+          "windows": [
+            {
+              "long": "15m",
+              "short": "5m",
+              "burn_rate": 20.0,
+              "threshold": 0.2,
+              "min_bad_events": 10
+            },
+            {
+              "long": "1h",
+              "short": "5m",
+              "burn_rate": 14.4,
+              "threshold": 0.144
+            },
+            {
+              "long": "6h",
+              "short": "30m",
+              "burn_rate": 6,
+              "threshold": 0.06
+            }
+          ]
+        },
+        {
+          "alert": "SLOErrorBudgetBurnTicket",
+          "severity": "ticket",
+          "windows": [
+            {
+              "long": "1d",
+              "short": "2h",
+              "burn_rate": 3,
+              "threshold": 0.03
+            },
+            {
+              "long": "3d",
+              "short": "6h",
+              "burn_rate": 1,
+              "threshold": 0.01
+            }
+          ]
+        }
+      ],
+      "full_outage_page_within_minutes": 7,
+      "files": {
+        "rules": "rules/chat-stream-completion.rules.yml",
+        "tests": "tests/chat-stream-completion.test.yml",
+        "dashboard": "dashboards/chat-stream-completion.json",
+        "policy": "docs/chat-stream-completion.budget-policy.md"
+      }
+    }
+  ]
+}

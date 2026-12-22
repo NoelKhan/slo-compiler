@@ -68,6 +68,22 @@ precise, and the short window makes them stop soon after the service recovers.
 [docs/burn-rate-maths.md](docs/burn-rate-maths.md) works out when each pair fires and clears for
 a given error ratio, and the smallest error ratio that can page.
 
+### Optional: a faster page
+
+With one event in three failing on a 99% objective, the 1h window takes about 28 minutes to page.
+Where that is too slow, an SLO can add a third page pair:
+
+```yaml
+alerting:
+  fastPage: { longWindow: 15m, shortWindow: 5m, burnRate: 20, minBadEvents: 10 } # the defaults
+```
+
+That fault then pages in about 11 minutes. The tier needs at least 10 bad events in the window, so a
+few failures at low traffic don't page. It is off by default.
+[docs/fast-page-tier.md](docs/fast-page-tier.md) shows how the thresholds were chosen, what they cost
+in false pages, and when not to use it. [examples/fast-page.yaml](examples/fast-page.yaml) is a full
+example.
+
 ## What the generated tests prove
 
 Each SLO gets six promtool scenarios. All use synthetic counters whose labels the compiler solves
@@ -84,8 +100,12 @@ from your selectors:
 Scenario 6 exists because, with steady traffic, a 1d ratio above 3x means the 3d ratio is above
 1x, so the 1d/2h pair can't fire on its own. Two busy days followed by a quiet bad day separate them.
 
-`ci/mutation.sh` checks the tests themselves. It breaks the generated rules in eight ways
-(thresholds, short windows, the error selector, `for`) and fails if any break survives.
+An SLO with `fastPage` gets three more: a burn that only the fast pair can catch that soon, and a
+low-traffic burst just under and at the minimum-event guard. Scenario 3 then burns at 17.2x, to stay
+under the fast pair.
+
+`ci/mutation.sh` checks the tests themselves. It breaks the generated rules in 18 ways (thresholds,
+windows, the error selector, `for`, the guard) and fails if any break survives.
 
 ## Output layout
 
@@ -137,7 +157,8 @@ compiler.py  file loading, output layout, manifest;  cli.py  validate / compile 
 - SLIs are aggregated to a single series (`sum` without `by`). There are no per-route SLOs yet.
 - Objectives must be at least 95%. Below that, a 14.4x burn means over 100% errors and the page can't fire.
 - With no traffic the ratio is `NaN` and nothing fires. Low-traffic services need a
-  synthetic probe or a longer window. This is a known weakness of ratio burn-rate alerts.
+  synthetic probe or a longer window. This is a known weakness of ratio burn-rate alerts. Only the
+  fast page tier has a minimum-event guard.
 - The latency threshold must equal a bucket bound. Prometheus 3 writes `le="1.0"` for 1, and the
   compiler does the same.
 - The selector solver handles common regexes (`5..`, alternations, character classes). If it

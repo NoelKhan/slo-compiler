@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from .rules import WORKBOOK_WINDOWS, num, sli_record
+from .rules import burn_windows, num, sli_record
 from .schema import SLO
 
 DS = {"type": "prometheus", "uid": "${datasource}"}
@@ -54,7 +54,7 @@ def dashboard(slo: SLO) -> dict:
         _target(
             f"{sli_record(w.long)}{sel} / {num(slo.budget)}", f"{w.long} burn (alert > {num(w.factor)}x)", chr(65 + i)
         )
-        for i, w in enumerate(WORKBOOK_WINDOWS)
+        for i, w in enumerate(burn_windows(slo))
     ]
     panels = [
         _panel(

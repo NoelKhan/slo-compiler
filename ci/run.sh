@@ -59,7 +59,7 @@ stage_preflight() {
 }
 
 stage_static() {
-  "$PY" -m ruff check src tests || return 1
+  "$PY" -m ruff check src tests docs || return 1
   if command -v shellcheck >/dev/null; then shellcheck ci/*.sh; else echo "shellcheck not installed; skipped"; fi
 }
 
@@ -71,7 +71,7 @@ stage_promtool() {
   local pt; pt=$(find_promtool)
   if [ -z "$pt" ]; then echo "SKIP: promtool not found (PATH, \$PROMTOOL or .local-ci/tools/bin)"; return 0; fi
   "$pt" --version | head -1
-  "$PY" -m slo_compiler compile examples/streamlab.yaml -o "$OUT/compiled" >/dev/null || return 1
+  "$PY" -m slo_compiler compile examples/streamlab.yaml examples/fast-page.yaml -o "$OUT/compiled" >/dev/null || return 1
   "$PY" -m slo_compiler test "$OUT/compiled" --promtool "$pt"
 }
 

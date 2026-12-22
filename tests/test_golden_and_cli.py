@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 
+import pytest
 import yaml
 
 from slo_compiler import cli
@@ -9,20 +10,22 @@ from slo_compiler.compiler import compile_files
 
 ROOT = Path(__file__).parent.parent
 EXAMPLE = ROOT / "examples" / "streamlab.yaml"
-GOLDEN = Path(__file__).parent / "golden" / "streamlab"
+GOLDENS = Path(__file__).parent / "golden"
 
 
-def test_golden_files():
-    """Compiled output of the example must match tests/golden. UPDATE_GOLDEN=1 rewrites it."""
-    files = compile_files([EXAMPLE])
+@pytest.mark.parametrize("name", ["streamlab", "fast-page"])
+def test_golden_files(name):
+    """Compiled output of each example must match tests/golden. UPDATE_GOLDEN=1 rewrites it."""
+    golden = GOLDENS / name
+    files = compile_files([ROOT / "examples" / f"{name}.yaml"])
     if os.environ.get("UPDATE_GOLDEN"):
         for rel, content in files.items():
-            (GOLDEN / rel).parent.mkdir(parents=True, exist_ok=True)
-            (GOLDEN / rel).write_text(content)
-    on_disk = {str(p.relative_to(GOLDEN)) for p in GOLDEN.rglob("*") if p.is_file()}
+            (golden / rel).parent.mkdir(parents=True, exist_ok=True)
+            (golden / rel).write_text(content)
+    on_disk = {str(p.relative_to(golden)) for p in golden.rglob("*") if p.is_file()}
     assert on_disk == set(files), "golden file set changed; run UPDATE_GOLDEN=1 pytest"
     for rel, content in files.items():
-        assert (GOLDEN / rel).read_text() == content, f"{rel} differs from golden"
+        assert (golden / rel).read_text() == content, f"{rel} differs from golden"
 
 
 def test_outputs_parse():
