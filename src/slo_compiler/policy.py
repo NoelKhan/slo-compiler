@@ -37,6 +37,13 @@ def budget_policy(slo: SLO) -> str:
         if fast
         else ""
     )
+    keep = s.alerting.page_keep_firing_for
+    held = (
+        f"\nOnce it fires, the page stays on for {keep} after its condition clears, so a short dip does not "
+        "clear it. It also clears that much later after a real recovery.\n"
+        if keep
+        else ""
+    )
     runbook = f"\nRunbook: {s.alerting.runbook_url}\n" if s.alerting.runbook_url else ""
     return f"""# Error budget policy: {slo.metadata.display_name or slo.name}
 
@@ -60,7 +67,7 @@ be over the threshold, so alerts start fast and stop soon after recovery.
 | Alert | Windows (long and short) | Burn rate | Budget spent when it fires | Full-outage time to fire (long window) |
 |---|---|---|---|---|
 {rows}
-{guard}
+{guard}{held}
 A page wants a human now. A ticket wants a look within a working day.
 {runbook}
 ## What we do at each budget level

@@ -136,6 +136,75 @@ high at a 60 s scrape.
 `10 / (900 s x bad share)` requests a second (0.033 at one in three) it never fires, and the
 workbook pairs page as before.
 
+## Holding the page through a dip
+
+The page clears as soon as its condition does. With few requests in the 5m window, chance alone takes a
+steady fault back to 20% now and then: the page clears, `for` runs again, and someone gets a second page
+for the same fault. `alerting.pageKeepFiringFor` sets Prometheus's `keep_firing_for` (2.42 or later) on
+the page. It then clears only after its condition has been false for that long.
+
+```yaml
+alerting:
+  pageKeepFiringFor: 5m # off by default; 1m to 1h
+```
+
+This is how often the page clears at least once during a one-hour fault that never stops. Each cell is
+200 simulated faults with random arrivals and random cuts, on the tier and both workbook pairs together,
+so read it as within about 7 points either way:
+
+<!-- numbers:hold -->
+
+| traffic | requests in 5m | streams cut | no hold | 2m hold | 5m hold | 10m hold |
+| ------- | -------------- | ----------- | ------- | ------- | ------- | -------- |
+| 0.05/s  | 15             | 22%         | 94%     | 81%     | 56%     | 28%      |
+| 0.05/s  | 15             | 25%         | 96%     | 80%     | 52%     | 18%      |
+| 0.05/s  | 15             | 30%         | 94%     | 60%     | 22%     | 7%       |
+| 0.05/s  | 15             | 40%         | 65%     | 16%     | 2%      | 0%       |
+| 0.1/s   | 30             | 22%         | 97%     | 76%     | 43%     | 14%      |
+| 0.1/s   | 30             | 25%         | 94%     | 67%     | 34%     | 10%      |
+| 0.1/s   | 30             | 30%         | 84%     | 36%     | 4%      | 0%       |
+| 0.1/s   | 30             | 40%         | 16%     | 3%      | 0%      | 0%       |
+| 0.3/s   | 90             | 22%         | 94%     | 75%     | 38%     | 13%      |
+| 0.3/s   | 90             | 25%         | 80%     | 34%     | 7%      | 1%       |
+| 0.3/s   | 90             | 30%         | 22%     | 2%      | 0%      | 0%       |
+| 0.3/s   | 90             | 40%         | 0%      | 0%      | 0%      | 0%       |
+| 1/s     | 300            | 22%         | 90%     | 55%     | 18%     | 4%       |
+| 1/s     | 300            | 25%         | 26%     | 8%      | 0%      | 0%       |
+| 1/s     | 300            | 30%         | 0%      | 0%      | 0%      | 0%       |
+| 1/s     | 300            | 40%         | 0%      | 0%      | 0%      | 0%       |
+
+<!-- /numbers -->
+
+And this is what it costs, as the median time from a complete fix to a cleared page, at one request a second:
+
+<!-- numbers:recovery -->
+
+| fault lasted | streams cut | no hold  | 2m hold  | 5m hold  | 10m hold |
+| ------------ | ----------- | -------- | -------- | -------- | -------- |
+| 20 min       | 30%         | 2.0 min  | 4.0 min  | 7.0 min  | 12.0 min |
+| 20 min       | 50%         | 3.5 min  | 5.5 min  | 8.5 min  | 13.5 min |
+| 20 min       | 100%        | 4.5 min  | 6.5 min  | 9.5 min  | 14.5 min |
+| 60 min       | 30%         | 3.0 min  | 5.0 min  | 8.0 min  | 13.0 min |
+| 60 min       | 50%         | 27.0 min | 29.0 min | 32.0 min | 37.0 min |
+| 60 min       | 100%        | 28.5 min | 30.5 min | 33.5 min | 38.5 min |
+
+<!-- /numbers -->
+
+After an hour at half or more cut, the 6h/30m pair is firing too, and that pair takes most of the time.
+
+**5m is the length to start with.** It equals the short window, so by the time the page clears, that
+window holds nothing from before the dip. Two minutes leaves a lot of flapping in place at low
+traffic. 10m helps mostly at 20% to 25% cut, for twice the wait.
+
+- **The cost is always paid.** Every page clears that much later, however short the fault was. It does
+  not change when a page first fires, and tickets are not held.
+- **It does not fix a fault on the threshold.** At 22% cut the ratio is really below 20% much of the time,
+  and even a 10m hold clears early in some of those faults.
+- **It is not worth it on a busy service with clear-cut faults.** At 1 request a second and 30% cut the
+  page never flapped in the simulation, so the hold only adds the wait.
+- **A page that is still on is not proof the fault is.** During the hold the condition is already false;
+  look at the ratio before acting on a page you are late to.
+
 ## What these numbers do not cover
 
 - **Failures that come in groups.** The table assumes each event fails on its own. One crash that
@@ -146,7 +215,7 @@ workbook pairs page as before.
   a cut rate not far above 20% dips to 20% by chance and the page clears for a moment. An llm-gameday
   drill at 1/20 scale saw it with about 30% cut and about 10 requests in the short window: fired at 60 s,
   cleared at 65 s, back at 85 s. With 44% cut the page stayed on, in one run with
-  almost regular cuts. Don't read one clear as recovery.
+  almost regular cuts. Don't read one clear as recovery. `pageKeepFiringFor` (above) hides most such dips.
 - **Counters that start at their first failure.** `increase()` cannot see events from before the first
   scrape of a new series. Export the bad-event counter at zero, or the first failures after a restart are
   not counted.

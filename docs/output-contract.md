@@ -33,6 +33,9 @@ Burn rate = `slo:sli_error:ratio_rate<w> / slo:error_budget:ratio`.
 With `alerting.fastPage`, `SLOErrorBudgetBurnPage` also fires on 15m and 5m > 20x with at least 10 bad
 events in the 15m (all four numbers are settings). Its name and labels stay the same.
 
+With `alerting.pageKeepFiringFor`, the page also carries `keep_firing_for` (Prometheus 2.42 or later).
+A tool that rescales the rules' windows and `for` has to rescale this field too.
+
 Annotations: `summary`, `description`, and `runbook_url` when set. Annotations are static
 text (no `$value`), so promtool tests can match them exactly.
 
@@ -43,7 +46,7 @@ Rule groups are named `slo-compiler:<slo>:sli`, `slo-compiler:<slo>:meta` and `s
 `compile` writes `manifest.json`, `rules/<slo>.rules.yml`, `tests/<slo>.test.yml`,
 `dashboards/<slo>.json` and `docs/<slo>.budget-policy.md`. `manifest.json` lists each SLO with
 its objective, window, budget, SLI type, recorded series, alerts (windows, burn rates,
-thresholds, and `min_bad_events` on a guarded pair), `full_outage_page_within_minutes` and file paths.
+thresholds, `min_bad_events` on a guarded pair, and `keep_firing_for` on a held page), `full_outage_page_within_minutes` and file paths.
 
 ## CLI
 

@@ -1,0 +1,29 @@
+# The fast page tier with a page that stays on through short dips (docs/fast-page-tier.md, "Holding
+# the page"). Use it where traffic is low enough that chance alone clears the page during a fault.
+# It needs Prometheus 2.42 or later, and every page takes 5 minutes longer to clear.
+apiVersion: openslo/v1
+kind: SLO
+metadata:
+  name: chat-stream-completion-held
+  displayName: chat stream completion, held page
+  labels:
+    team: llm-platform
+spec:
+  service: chat-api
+  description: Share of streamed answers that are not cut off after the first byte.
+  timeWindow:
+    - duration: 30d
+      isRolling: true
+  objectives:
+    - displayName: 99% of answers complete
+      target: 0.99
+  indicator:
+    ratioMetric:
+      bad: chat_stream_breaks_total{job="chat-api"}
+      total: chat_requests_total{job="chat-api"}
+  alerting:
+    pageFor: 2m
+    pageKeepFiringFor: 5m
+    ticketFor: 15m
+    runbookUrl: https://example.com/runbooks/stream-completion
+    fastPage: {}

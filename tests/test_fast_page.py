@@ -136,7 +136,7 @@ def test_design_tables_are_current():
     out = subprocess.run([sys.executable, docs / "fast_page_numbers.py"], capture_output=True, text=True, check=True)
     text = " ".join((docs / "fast-page-tier.md").read_text().split())
     rows = [" ".join(line.split()) for line in out.stdout.splitlines() if line.startswith("| ") and "---" not in line]
-    assert len(rows) == 28
+    assert len(rows) == 52
     assert [r for r in rows if r not in text] == []
     fast = burn_windows(slo({}))[0]
     tier = f"TIER = ({fast.long[:-1]}, {fast.short[:-1]}, {fast.factor:g}, {fast.min_bad_events})"

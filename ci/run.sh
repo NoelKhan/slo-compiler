@@ -71,7 +71,7 @@ stage_promtool() {
   local pt; pt=$(find_promtool)
   if [ -z "$pt" ]; then echo "SKIP: promtool not found (PATH, \$PROMTOOL or .local-ci/tools/bin)"; return 0; fi
   "$pt" --version | head -1
-  "$PY" -m slo_compiler compile examples/streamlab.yaml examples/fast-page.yaml -o "$OUT/compiled" >/dev/null || return 1
+  "$PY" -m slo_compiler compile examples/streamlab.yaml examples/fast-page.yaml examples/held-page.yaml -o "$OUT/compiled" >/dev/null || return 1
   "$PY" -m slo_compiler test "$OUT/compiled" --promtool "$pt"
 }
 

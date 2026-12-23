@@ -9,6 +9,8 @@ per-window-pair scenarios, mutation check, Grafana dashboard, budget policy, man
 
 - Optional fast page tier (`alerting.fastPage`): 15m/5m at 20x with a minimum-event guard, thresholds
   worked out in [docs/fast-page-tier.md](docs/fast-page-tier.md).
+- Optional hold on the page (`alerting.pageKeepFiringFor`), so a dip at low traffic does not clear it. The
+  same document works out how often that happens and what the hold costs.
 
 ## v2
 
@@ -19,6 +21,4 @@ per-window-pair scenarios, mutation check, Grafana dashboard, budget policy, man
 - Time-slice budgeting and bool-gauge SLIs.
 - Low-traffic handling for the workbook pairs: the fast tier's minimum-event guard as an option there,
   and a synthetic-probe recipe.
-- `keep_firing_for` on the page, as an option: a drill saw the fast tier flap at low traffic
-  ([docs/fast-page-tier.md](docs/fast-page-tier.md), "What these numbers do not cover").
 - Wire `examples/streamlab.yaml` into streamlab's Prometheus (gameday-in-a-box).

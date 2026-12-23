@@ -131,6 +131,23 @@ def fast_burn_page_minutes(slo: SLO) -> int:
     return max(5, k + 1 + duration_minutes(slo.spec.alerting.page_for) + 1)
 
 
+def _hold(slo: SLO) -> int:
+    """Minutes the page stays on after its condition clears (alerting.pageKeepFiringFor)."""
+    keep = slo.spec.alerting.page_keep_firing_for
+    return duration_minutes(keep) if keep else 0
+
+
+def _held(slo: SLO, end: int, over: float, short_m: int) -> list[tuple[str, int, bool]]:
+    """The last minute the hold must still keep the page on, after a burn that stopped at `end`.
+
+    `over` is that burn as a multiple of the firing pair's burn rate. At one sample a minute the short
+    window holds short_m - 1 steps, so it stays over the threshold for at least this many minutes.
+    """
+    if not _hold(slo):
+        return []
+    return [("page", end + math.floor((short_m - 1) * (1 - 1 / over)) + _hold(slo), True)]
+
+
 def _scenario(slo: SLO, name: str, segments: list[Segment], checks: list[tuple[str, int, bool]]) -> dict:
     return {
         "name": f"{slo.name}: {name}",
@@ -164,15 +181,16 @@ def fast_page_scenarios(slo: SLO) -> list[dict]:
     quiet = minutes_to(fast.burn_rate, long_m - 1, ratio) + hold - 1
     # Burn until the long window is full of it, so that only the short window can clear the page.
     end = max(fires + 1, long_m)
-    clears = math.floor(short_m * (1 - 14.4 * slo.budget / ratio)) + 2
+    clears = math.floor(short_m * (1 - 14.4 * slo.budget / ratio)) + 2 + _hold(slo)
     burn = _scenario(
         slo,
         f"{num(round(ratio / slo.budget, 1))}x burn pages through the {pair} pair within {fires}m"
         f" and clears {clears}m after recovery",
-        [Segment(h6, ok), Segment(end, ratio), Segment(short_m + 5, ok)],
+        [Segment(h6, ok), Segment(end, ratio), Segment(short_m + 5 + _hold(slo), ok)],
         [
             ("page", h6 + quiet, False),
             ("page", h6 + fires, True),
+            *_held(slo, h6 + end, ratio / slo.budget / fast.burn_rate, short_m),
             ("page", h6 + end + clears, False),
         ],
     )
@@ -238,12 +256,18 @@ def test_file(slo: SLO, rule_file: str) -> dict:
         ),
         # 20x burn (less with the fast tier on, to stay under it): only the 1h/5m pair can fire
         # this soon (6h pair needs ~100m).
-        # 6m after recovery the 1h window is still hot, but the 5m short window has cleared.
+        # 6m after recovery the 1h window is still hot, but the 5m short window has cleared. With
+        # pageKeepFiringFor the page is held that much longer.
         _scenario(
             slo,
-            f"{num(mid)}x burn pages through the 1h/5m pair and clears 6m after recovery",
-            [Segment(h6, ok), Segment(mid_min, burn(mid)), Segment(10, ok)],
-            [("page", h6 + 30, False), ("page", h6 + mid_min, True), ("page", h6 + mid_min + 6, False)],
+            f"{num(mid)}x burn pages through the 1h/5m pair and clears {6 + _hold(slo)}m after recovery",
+            [Segment(h6, ok), Segment(mid_min, burn(mid)), Segment(10 + _hold(slo), ok)],
+            [
+                ("page", h6 + 30, False),
+                ("page", h6 + mid_min, True),
+                *_held(slo, h6 + mid_min, burn(mid) / b / 14.4, 5),
+                ("page", h6 + mid_min + 6 + _hold(slo), False),
+            ],
         ),
         # 8x burn: under 14.4, so only the 6h/30m pair can page (after ~4.4h).
         _scenario(

@@ -159,8 +159,17 @@ class FastPage(Strict):
 class AlertPolicy(Strict):
     page_for: str = Field(default="2m", alias="pageFor")
     ticket_for: str = Field(default="15m", alias="ticketFor")
+    # keep_firing_for on the page (Prometheus 2.42+): short dips under the threshold don't clear it.
+    page_keep_firing_for: str | None = Field(default=None, alias="pageKeepFiringFor")
     runbook_url: str | None = Field(default=None, alias="runbookUrl")
     fast_page: FastPage | None = Field(default=None, alias="fastPage")
+
+    @field_validator("page_keep_firing_for")
+    @classmethod
+    def _hold(cls, v: str | None) -> str | None:
+        if v is not None and not 1 <= duration_minutes(v) <= 60:
+            raise ValueError("pageKeepFiringFor must be between 1m and 1h: the page stays on that much longer")
+        return v
 
     @model_validator(mode="after")
     def _page_for_fits(self) -> AlertPolicy:

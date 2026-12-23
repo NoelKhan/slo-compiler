@@ -81,6 +81,7 @@ def compile_slo(slo: SLO, source: str) -> dict[str, str]:
 
 
 def manifest_entry(slo: SLO) -> dict:
+    keep = slo.spec.alerting.page_keep_firing_for
     return {
         "name": slo.name,
         "service": slo.spec.service,
@@ -95,6 +96,7 @@ def manifest_entry(slo: SLO) -> dict:
             {
                 "alert": ALERT_NAMES[sev],
                 "severity": sev,
+                **({"keep_firing_for": keep} if keep and sev == "page" else {}),
                 "windows": [
                     {
                         "long": w.long,

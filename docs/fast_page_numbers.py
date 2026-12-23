@@ -10,10 +10,13 @@ python docs/fast_page_numbers.py --promtool PROMTOOL RULES_DIR [--drill]
 from __future__ import annotations
 
 import math
+import random
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
+from bisect import bisect_right
 from pathlib import Path
 
 BUDGET = 0.01  # 99% objective
@@ -21,6 +24,8 @@ PERIOD_MIN = 30 * 1440
 PAGE_FOR = 2  # minutes
 TIER = (15, 5, 20, 10)  # long and short window (minutes), burn rate, minimum bad events
 CUTS = (0.10, 0.20, 1 / 3, 0.43, 1.0)
+HOLDS = (0, 2, 5, 10)  # candidate pageKeepFiringFor values, minutes
+RUNS = 200  # simulated faults per cell of the hold tables
 EVALS_PER_MONTH = 30 * 86400 / 30  # one rule evaluation every 30 s
 
 
@@ -68,6 +73,58 @@ def worst_rate(cut: float, least: int) -> tuple[float, float]:
     """(false pages a month, requests/s) at the traffic level where the bound is highest."""
     rates = [10 ** (x / 20) for x in range(-80, 1)]
     return max((false_pages(r, cut, least), r) for r in rates)
+
+
+def simulate(rate: float, cut: float, fault_min: float, seed: str, step: int = 30) -> list[tuple[bool, float | None]]:
+    """One fault with random arrivals and random cuts, after 6h of clean traffic at the same rate.
+
+    For each of HOLDS: did the page clear while the fault was still on, and how many minutes after the
+    fault did it clear for good? All three page pairs and the guard are evaluated every `step` seconds.
+    """
+    rng, end = random.Random(seed), fault_min * 60
+    stop = end + 3600
+    every: list[float] = []
+    bad: list[float] = []
+    t = rng.expovariate(rate)
+    while t < stop:
+        every.append(t)
+        if t < end and rng.random() < cut:
+            bad.append(t)
+        t += rng.expovariate(rate)
+
+    def held(events: list[float], now: float, minutes: float) -> int:
+        return bisect_right(events, now) - bisect_right(events, now - minutes * 60)
+
+    def over(now: float, minutes: float, factor: float) -> bool:
+        total = held(every, now, minutes) + rate * max(0.0, minutes * 60 - now)  # the clean history
+        return held(bad, now, minutes) > factor * BUDGET * total
+
+    long, short, factor, least = TIER
+    met = [
+        (
+            now,
+            (over(now, short, factor) and over(now, long, factor) and held(bad, now, long) >= least)
+            or (over(now, 5, 14.4) and over(now, 60, 14.4))
+            or (over(now, 30, 6) and over(now, 360, 6)),
+        )
+        for now in range(step, int(stop), step)
+    ]
+    out = []
+    for hold in HOLDS:
+        firing, since, early, cleared = False, None, False, None
+        for now, ok in met:
+            if ok == firing:  # nothing is changing: firing and still met, or quiet and not met
+                since = None
+                continue
+            since = now if since is None else since
+            if now - since >= (hold if firing else PAGE_FOR) * 60:
+                firing, since = not firing, None
+                if not firing and now <= end:
+                    early = True
+                elif not firing:
+                    cleared = (now - end) / 60
+        out.append((early, cleared))
+    return out
 
 
 def small(x: float) -> str:
@@ -129,12 +186,35 @@ def guard_table() -> str:
     return table(head, rows)
 
 
+def hold_table() -> str:
+    rows = []
+    for rate in (0.05, 0.1, 0.3, 1):
+        for cut in (0.22, 0.25, 0.30, 0.40):
+            runs = [simulate(rate, cut, 60, f"{rate}/{cut}/{i}") for i in range(RUNS)]
+            early = [sum(r[h][0] for r in runs) / RUNS for h in range(len(HOLDS))]
+            rows.append([f"{rate:g}/s", f"{rate * TIER[1] * 60:.0f}", f"{cut:.0%}", *(f"{e:.0%}" for e in early)])
+    head = ["traffic", "requests in 5m", "streams cut", "no hold"]
+    return table([*head, *(f"{h}m hold" for h in HOLDS[1:])], rows)
+
+
+def recovery_table() -> str:
+    rows = []
+    for fault in (20, 60):
+        for cut in (0.30, 0.50, 1.0):
+            runs = [simulate(1, cut, fault, f"{fault}/{cut}/{i}") for i in range(RUNS // 10)]
+            waits = [statistics.median(r[h][1] for r in runs if r[h][1] is not None) for h in range(len(HOLDS))]
+            rows.append([f"{fault} min", f"{cut:.0%}", *(mins(w) for w in waits)])
+    return table(["fault lasted", "streams cut", "no hold", *(f"{h}m hold" for h in HOLDS[1:])], rows)
+
+
 def tables() -> dict[str, str]:
     return {
         "candidates": candidate_table(),
         "detection": detection_table(),
         "traffic": traffic_table(),
         "guard": guard_table(),
+        "hold": hold_table(),
+        "recovery": recovery_table(),
     }
 
 

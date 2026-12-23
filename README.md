@@ -84,6 +84,14 @@ few failures at low traffic don't page. It is off by default.
 in false pages, and when not to use it. [examples/fast-page.yaml](examples/fast-page.yaml) is a full
 example.
 
+### Optional: a page that stays on through dips
+
+At low traffic a steady fault can dip under the threshold by chance, so the page clears and fires again.
+`alerting.pageKeepFiringFor: 5m` holds the page until its condition has been false for 5 minutes, using
+Prometheus's `keep_firing_for` (2.42 or later). Every page then clears 5 minutes later after a real
+recovery. It is off by default. The [design note](docs/fast-page-tier.md#holding-the-page-through-a-dip)
+has the simulated flap rates and the cost, and [examples/held-page.yaml](examples/held-page.yaml) uses it.
+
 ## What the generated tests prove
 
 Each SLO gets six promtool scenarios. All use synthetic counters whose labels the compiler solves
@@ -102,10 +110,11 @@ Scenario 6 exists because, with steady traffic, a 1d ratio above 3x means the 3d
 
 An SLO with `fastPage` gets three more: a burn that only the fast pair can catch that soon, and a
 low-traffic burst just under and at the minimum-event guard. Scenario 3 then burns at 17.2x, to stay
-under the fast pair.
+under the fast pair. With `pageKeepFiringFor`, the scenarios where a page clears also check that it is
+held for that long and no longer.
 
-`ci/mutation.sh` checks the tests themselves. It breaks the generated rules in 18 ways (thresholds,
-windows, the error selector, `for`, the guard) and fails if any break survives.
+`ci/mutation.sh` checks the tests themselves. It breaks the generated rules in 21 ways (thresholds,
+windows, the error selector, `for`, the guard, the hold) and fails if any break survives.
 
 ## Output layout
 

@@ -187,6 +187,7 @@ def rule_groups(slo: SLO) -> list[dict]:
             },
         ],
     }
+    keep = slo.spec.alerting.page_keep_firing_for
     alerts = {
         "name": f"slo-compiler:{slo.name}:alerts",
         "rules": [
@@ -194,6 +195,7 @@ def rule_groups(slo: SLO) -> list[dict]:
                 "alert": ALERT_NAMES[sev],
                 "expr": alert_expr(slo, sev),
                 "for": slo.spec.alerting.page_for if sev == "page" else slo.spec.alerting.ticket_for,
+                **({"keep_firing_for": keep} if keep and sev == "page" else {}),
                 "labels": {"severity": sev, **labels},
                 "annotations": alert_annotations(slo, sev),
             }
