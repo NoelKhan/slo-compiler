@@ -122,7 +122,8 @@ def dashboard(slo: SLO) -> dict:
             budget_steps,
         ),
     ]
-    uid = "slo-" + hashlib.sha1(slo.name.encode()).hexdigest()[:10]
+    # An id, not a security hash. The digest is the same with or without the flag.
+    uid = "slo-" + hashlib.sha1(slo.name.encode(), usedforsecurity=False).hexdigest()[:10]
     return {
         "uid": uid,
         "title": f"SLO / {slo.spec.service} / {slo.metadata.display_name or slo.name}",
