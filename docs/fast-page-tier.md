@@ -142,6 +142,14 @@ workbook pairs page as before.
   cuts every open stream is the opposite. The guard does not stop that at high traffic; the
   3 minutes of total failure in the candidates table does.
 - **One client in a retry loop.** Ten failures from one broken client at low traffic will page.
+- **Flapping at low traffic.** The guard covers the long window only. With few requests in the 5m window,
+  a cut rate not far above 20% dips to 20% by chance and the page clears for a moment. An llm-gameday
+  drill at 1/20 scale saw it with about 30% cut and about 10 requests in the short window: fired at 60 s,
+  cleared at 65 s, back at 85 s. With 44% cut the page stayed on, in one run with
+  almost regular cuts. Don't read one clear as recovery.
+- **Counters that start at their first failure.** `increase()` cannot see events from before the first
+  scrape of a new series. Export the bad-event counter at zero, or the first failures after a restart are
+  not counted.
 - **Uneven traffic.** See the limits in [burn-rate-maths.md](burn-rate-maths.md).
 - **More pages.** A total outage of about 6 minutes that recovers alone now pages; before, it took 11. Turn the
   tier on for SLOs where someone would want that page, not for all of them.
