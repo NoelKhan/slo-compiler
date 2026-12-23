@@ -110,8 +110,8 @@ Scenario 6 exists because, with steady traffic, a 1d ratio above 3x means the 3d
 
 An SLO with `fastPage` gets three more: a burn that only the fast pair can catch that soon, and a
 low-traffic burst just under and at the minimum-event guard. Scenario 3 then burns at 17.2x, to stay
-under the fast pair. With `pageKeepFiringFor`, the scenarios where a page clears also check that it is
-held for that long and no longer.
+under the fast pair. With `pageKeepFiringFor`, the scenarios where a page clears also check the
+hold, to within about two minutes.
 
 `ci/mutation.sh` checks the tests themselves. It breaks the generated rules in 21 ways (thresholds,
 windows, the error selector, `for`, the guard, the hold) and fails if any break survives.

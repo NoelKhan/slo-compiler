@@ -81,6 +81,9 @@ to trip the 6h/30m pair too (2.2 minutes at a full outage), the page keeps firin
 budget for "clears within N" has to allow for it. gameday-in-a-box measured exactly this
 (see its README, `dependency-5xx`).
 
+With `alerting.pageKeepFiringFor` set, add the hold to every time in this section: 5m makes that about
+35 minutes ([why you might want it](fast-page-tier.md#holding-the-page-through-a-dip)).
+
 ## Limits of the model
 
 - **Traffic is assumed steady.** The ratios are `rate(bad) / rate(total)`, so a night-time dip
