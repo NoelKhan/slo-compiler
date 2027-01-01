@@ -32,6 +32,7 @@ if [ -z "$BASE_PY" ]; then
 fi
 export PYTHONPYCACHEPREFIX="$ROOT/.data/pycache"
 export PIP_CACHE_DIR="$ROOT/.data/pip-cache"
+export PIP_ONLY_BINARY=cryptography  # needed by mcp; its newest release has no wheel for Intel Python on macOS
 RESULTS=()
 FAILED=0
 
@@ -51,7 +52,8 @@ stage_preflight() {
     "$BASE_PY" -m venv "$ROOT/.venv" || return 1
   fi
   "$PY" -c 'import sys; assert sys.version_info >= (3, 10), sys.version; print(sys.version)' || return 1
-  if ! "$PY" -c 'import slo_compiler, pydantic, yaml, pytest, ruff' 2>/dev/null; then
+  if ! "$PY" -c 'import sys, slo_compiler, pydantic, yaml, pytest, ruff
+if sys.version_info >= (3, 11): import mcp.server.mcpserver' 2>/dev/null; then
     "$PY" -m pip install -q -e '.[dev]' || return 1
   fi
   local pt; pt=$(find_promtool)

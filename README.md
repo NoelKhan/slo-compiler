@@ -116,6 +116,31 @@ hold, to within about two minutes.
 `ci/mutation.sh` checks the tests themselves. It breaks the generated rules in 21 ways (thresholds,
 windows, the error selector, `for`, the guard, the hold) and fails if any break survives.
 
+## Use it from a coding agent (MCP)
+
+`slo-mcp` gives an agent the compiler as three tools, over [MCP](https://modelcontextprotocol.io) on stdio:
+
+| Tool           | What it does                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `validate_slo` | checks an SLO file and says what is wrong with it                                              |
+| `compile_slo`  | writes the rules, tests, dashboard and policy, and returns each alert's windows and thresholds |
+| `test_alerts`  | runs promtool on the compiled rules and returns what it printed, per SLO                       |
+
+It needs Python 3.11 or later, and promtool for `test_alerts`:
+
+```bash
+pip install 'slo-compiler[mcp] @ git+https://github.com/NoelKhan/slo-compiler'
+claude mcp add slo -- slo-mcp --root "$PWD"     # Claude Code; other clients take the same command
+```
+
+The tools read and write only under `--root`, and `compile_slo` won't overwrite files that
+slo-compiler didn't make. `test_alerts` makes its tests from the SLO file on every call, so an agent can't get a
+broken alert through by editing the generated tests. If the rules were edited and still pass, `matches_slo`
+is `false`: the tests don't look for extra alerts, so recompile rather than trust the edit.
+
+The agent still chooses the objective and the selectors. The tests use made-up traffic, so they can't tell
+it that a metric name doesn't exist in your Prometheus.
+
 ## Output layout
 
 ```
@@ -158,6 +183,7 @@ rules.py     workbook window table, SLI expressions, recording rules, alerts
 testgen.py   promtool test scenarios
 dashboard.py Grafana JSON;  policy.py budget policy markdown
 compiler.py  file loading, output layout, manifest;  cli.py  validate / compile / test
+mcp_server.py  the same three steps as tools for a coding agent
 ```
 
 ## Honest limits

@@ -11,9 +11,12 @@ per-window-pair scenarios, mutation check, Grafana dashboard, budget policy, man
   worked out in [docs/fast-page-tier.md](docs/fast-page-tier.md).
 - Optional hold on the page (`alerting.pageKeepFiringFor`), so a dip at low traffic does not clear it. The
   same document works out how often that happens and what the hold costs.
+- `slo-mcp`: validate, compile and test as tools for a coding agent.
 
 ## v2
 
+- `slo-mcp`: a mutation check of any SLO's rules (`ci/mutation.sh` only knows the examples), a draft tool that
+  starts from existing PromQL, and time left on the budget at the current burn.
 - `slo-compiler what-if`: replay a Prometheus range query (or a CSV export) through the alert
   logic and count pages and tickets per month. This makes alert fatigue measurable before you ship.
 - Grouped SLIs (`by: [route]`) with per-group alerts and tests.

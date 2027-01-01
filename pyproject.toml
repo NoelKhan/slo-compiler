@@ -13,10 +13,12 @@ authors = [{ name = "Noel Khan" }]
 dependencies = ["pydantic>=2.6", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.8"]
+mcp = ["mcp>=2.4,<3; python_version >= '3.11'"]
+dev = ["pytest>=8", "ruff>=0.8", "slo-compiler[mcp]"]
 
 [project.scripts]
 slo-compiler = "slo_compiler.cli:main"
+slo-mcp = "slo_compiler.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
