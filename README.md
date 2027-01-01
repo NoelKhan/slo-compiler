@@ -133,10 +133,12 @@ pip install 'slo-compiler[mcp] @ git+https://github.com/NoelKhan/slo-compiler'
 claude mcp add slo -- slo-mcp --root "$PWD"     # Claude Code; other clients take the same command
 ```
 
-The tools read and write only under `--root`, and `compile_slo` won't overwrite files that
-slo-compiler didn't make. `test_alerts` makes its tests from the SLO file on every call, so an agent can't get a
-broken alert through by editing the generated tests. If the rules were edited and still pass, `matches_slo`
-is `false`: the tests don't look for extra alerts, so recompile rather than trust the edit.
+The tools read and write only under `--root`, apart from temporary copies that they delete. `compile_slo` only
+replaces files listed in the folder's own `manifest.json`, so use one output folder per SLO file.
+
+`test_alerts` makes its tests from the SLO file on every call, so an agent can't get a broken alert through by
+editing the generated tests. Edited rules are never `ok`, even if they pass: the tests can't notice every edit,
+such as an extra alert. `matches_slo` says which SLO was edited, and the fix is to change the SLO file and recompile.
 
 The agent still chooses the objective and the selectors. The tests use made-up traffic, so they can't tell
 it that a metric name doesn't exist in your Prometheus.

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from slo_compiler import mcp_server
 from slo_compiler.cli import find_promtool
@@ -57,6 +58,57 @@ def test_validate_reports_unreadable_files(work, name):
     assert not r.ok and r.errors
 
 
+ODD_FILES = {
+    "nested too deep": "[" * 2000,
+    "yaml crash": "x: !!bool z",
+    "lone surrogate": ("service: streamlab-api", 'service: "a\\ud800"'),
+    "no budget left": ("target: 0.999", "target: 0.99999999999999"),
+    "bad pageFor": ("pageFor: 2m", "pageFor: abc"),
+    "bad ticketFor": ("ticketFor: 15m", "ticketFor: abc"),
+}
+
+
+@pytest.mark.parametrize("case", ODD_FILES)
+def test_odd_files_get_a_reason_from_every_tool(work, case):
+    change = ODD_FILES[case]
+    text = (work / "one.yaml").read_text()
+    if isinstance(change, tuple):
+        assert change[0] in text
+        change = text.replace(*change)
+    (work / "odd.yaml").write_text(change)
+    for r in (
+        mcp_server.validate_slo(work, "odd.yaml"),
+        mcp_server.compile_slo(work, "odd.yaml", "out"),
+        mcp_server.test_alerts(work, "odd.yaml", "out"),
+    ):
+        assert not r.ok and len(r.errors[0]) > 10
+        r.model_dump_json()
+    assert not (work / "out").exists()
+
+
+def test_a_file_that_never_finishes_compiling_is_stopped(work, monkeypatch):
+    """This regex backtracks for longer than anyone will wait."""
+    monkeypatch.setattr(mcp_server, "COMPILE_SECONDS", 3)
+    slow = (work / "one.yaml").read_text().replace('status=~"5.."', 'status="' + "a" * 40 + 'b",status=~"(a+)+"')
+    (work / "slow.yaml").write_text(slow)
+    r = mcp_server.validate_slo(work, "slow.yaml")
+    assert not r.ok and "3 seconds" in r.errors[0]
+
+
+def test_pipes_and_huge_files_are_refused(work):
+    os.mkfifo(work / "pipe.yaml")
+    assert "not a file" in mcp_server.validate_slo(work, "pipe.yaml").errors[0]
+    (work / "huge.yaml").write_text("#" * (mcp_server.MAX_SLO_BYTES + 1))
+    assert "bytes" in mcp_server.validate_slo(work, "huge.yaml").errors[0]
+
+
+def test_long_errors_are_shortened(work):
+    (work / "many.yaml").write_text((work / "one.yaml").read_text() + "\n" + "".join(f"k{i}: 1\n" for i in range(5000)))
+    r = mcp_server.validate_slo(work, "many.yaml")
+    assert not r.ok and "k0" in r.errors[0] and "left out" in r.errors[0]
+    assert len(r.errors[0]) <= mcp_server.MAX_OUTPUT + 100
+
+
 @pytest.mark.parametrize("name", ["../outside.yaml", "link.yaml", "ABSOLUTE"])
 def test_files_outside_the_root_are_refused(work, name):
     outside = work.parent / "outside.yaml"
@@ -100,13 +152,48 @@ def test_compile_refuses_to_overwrite_files_it_did_not_make(work):
     assert not (work / "rules").exists()
 
 
+def test_compile_keeps_a_hand_written_file_beside_its_own(work):
+    """Our manifest in the folder does not make every file in it ours."""
+    assert mcp_server.compile_slo(work, "one.yaml", "out").ok
+    (work / "out" / "rules" / "mine.rules.yml").write_text("groups: []\n")
+    renamed = (work / "one.yaml").read_text().replace("name: streamlab-api-availability", "name: mine")
+    (work / "mine.yaml").write_text(renamed)
+    before = {p: p.read_bytes() for p in (work / "out").rglob("*") if p.is_file()}
+    r = mcp_server.compile_slo(work, "mine.yaml", "out")
+    assert not r.ok and "rules/mine.rules.yml" in r.errors[0]
+    assert {p: p.read_bytes() for p in (work / "out").rglob("*") if p.is_file()} == before
+
+
+def test_compile_does_not_write_through_a_link_inside_the_root(work):
+    assert mcp_server.compile_slo(work, "one.yaml", "out").ok
+    (work / "app.py").write_text("print('mine')\n")
+    (work / AVAILABILITY).unlink()
+    (work / AVAILABILITY).symlink_to(work / "app.py")
+    r = mcp_server.compile_slo(work, "one.yaml", "out")
+    assert not r.ok and "link" in r.errors[0]
+    assert (work / "app.py").read_text() == "print('mine')\n"
+
+
+def test_a_refused_compile_writes_nothing(work):
+    (work / "out").mkdir()
+    (work / "out" / "docs").write_text("a file where a folder must go")
+    r = mcp_server.compile_slo(work, "one.yaml", "out")
+    assert not r.ok and "docs" in r.errors[0]
+    assert [p.name for p in (work / "out").iterdir()] == ["docs"]
+
+
+def test_compile_leaves_no_temporary_files(work):
+    assert mcp_server.compile_slo(work, "one.yaml", "out").ok
+    assert sorted(p.name for p in (work / "out").iterdir()) == ["dashboards", "docs", "manifest.json", "rules", "tests"]
+
+
 def test_compile_does_not_write_through_a_link_out_of_the_root(work):
     elsewhere = work.parent / "elsewhere"
     elsewhere.mkdir()
     (work / "out").mkdir()
     (work / "out" / "rules").symlink_to(elsewhere)
     r = mcp_server.compile_slo(work, "slo.yaml", "out")
-    assert not r.ok and "outside" in r.errors[0]
+    assert not r.ok and "link" in r.errors[0]
     assert list(elsewhere.iterdir()) == [] and [p.name for p in (work / "out").iterdir()] == ["rules"]
 
 
@@ -114,13 +201,19 @@ def test_compile_does_not_write_through_a_link_out_of_the_root(work):
 
 
 @needs_promtool
-def test_only_the_broken_slo_fails_even_when_its_tests_were_edited_to_pass(work):
+def test_edited_rules_are_never_ok_even_when_tests_pass(work):
+    """One SLO is broken and its tests edited to pass; the other's rules are edited so they never fire after 1970."""
     mcp_server.compile_slo(work, "slo.yaml", "out")
     break_rule(work / AVAILABILITY)
     test_file = work / "out" / "tests" / "streamlab-api-availability.test.yml"
     test_file.write_text("rule_files: [../rules/streamlab-api-availability.rules.yml]\ntests: []\n")
     latency = work / "out" / "rules" / "streamlab-api-latency.rules.yml"
-    latency.write_text(latency.read_text() + "# an edit the tests cannot notice\n")
+    dead = yaml.safe_load(latency.read_text())
+    alerts = [rule for group in dead["groups"] for rule in group["rules"] if "alert" in rule]
+    for rule in alerts:
+        rule["expr"] = f"({rule['expr']}) and on() (vector(time()) < 1e9)"
+    assert len(alerts) == 2
+    latency.write_text(yaml.safe_dump(dead))
     r = mcp_server.test_alerts(work, "slo.yaml", "out")
     assert not r.ok and r.errors == []
     assert [(s.name, s.passed, s.matches_slo) for s in r.slos] == [
@@ -128,6 +221,7 @@ def test_only_the_broken_slo_fails_even_when_its_tests_were_edited_to_pass(work)
         ("streamlab-api-latency", True, False),
     ]
     assert "SLOErrorBudgetBurnPage" in r.slos[0].output
+    assert "compile_slo" in r.slos[1].output
 
 
 @needs_promtool

@@ -164,6 +164,13 @@ class AlertPolicy(Strict):
     runbook_url: str | None = Field(default=None, alias="runbookUrl")
     fast_page: FastPage | None = Field(default=None, alias="fastPage")
 
+    @field_validator("ticket_for")
+    @classmethod
+    def _ticket_for(cls, v: str) -> str:
+        if not re.fullmatch(r"0|(\d+(ms|[smhdwy]))+", v):
+            raise ValueError(f"bad duration {v!r}: use a Prometheus duration such as 15m")
+        return v
+
     @field_validator("page_keep_firing_for")
     @classmethod
     def _hold(cls, v: str | None) -> str | None:
