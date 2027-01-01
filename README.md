@@ -133,6 +133,9 @@ pip install 'slo-compiler[mcp] @ git+https://github.com/NoelKhan/slo-compiler'
 claude mcp add slo -- slo-mcp --root "$PWD"     # Claude Code; other clients take the same command
 ```
 
+With Intel Python on a Mac, put `PIP_ONLY_BINARY=cryptography` in front of `pip`: the newest release of that
+dependency has no ready-made build there.
+
 The tools read and write only under `--root`, apart from temporary copies that they delete. `compile_slo` only
 replaces files listed in the folder's own `manifest.json`, so use one output folder per SLO file.
 
